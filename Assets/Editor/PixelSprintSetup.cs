@@ -1,0 +1,816 @@
+using System.IO;
+using TMPro;
+using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Events;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.UI;
+
+// Menu: Pixel Sprint > Build Everything
+// Builds the Boot / Menu / Game / Result scenes, chunk prefabs, materials, UI,
+// three quality levels and the Android player settings the labs ask for.
+// Safe to run again: it overwrites the generated scenes and prefabs.
+public static class PixelSprintSetup
+{
+    const string ScenesDir = "Assets/Scenes";
+    const string MatDir = "Assets/Art/Materials";
+    const string ChunkDir = "Assets/Prefabs/Chunks";
+    const string AudioDir = "Assets/Audio";
+
+    static readonly Color Bg = new Color(0.08f, 0.09f, 0.16f);
+    static readonly Color Panel = new Color(0.06f, 0.07f, 0.12f, 0.96f);
+    static readonly Color Dim = new Color(0f, 0f, 0f, 0.7f);
+    static readonly Color Accent = new Color(0.0f, 0.78f, 0.68f);
+    static readonly Color ButtonCol = new Color(0.2f, 0.24f, 0.36f);
+    static readonly Color Gold = new Color(0.95f, 0.75f, 0.2f);
+
+    [MenuItem("Pixel Sprint/Build Everything")]
+    public static void BuildEverything()
+    {
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+        Folder("Assets/Art"); Folder(MatDir); Folder("Assets/Prefabs"); Folder(ChunkDir); Folder(ScenesDir);
+
+        ConfigureAudio();
+        var mats = new Mats();
+        var chunks = CreateChunkPrefabs(mats);
+        CreateQualityLevels();
+        ConfigurePlayer();
+
+        BuildBoot();
+        BuildMenu();
+        BuildGame(chunks, mats);
+        BuildResult();
+        SetBuildScenes();
+
+        AssetDatabase.SaveAssets();
+        EditorSceneManager.OpenScene($"{ScenesDir}/Boot.unity");
+        Debug.Log("[setup] Pixel Sprint built. Open Boot and press Play (or press Play in any scene).");
+    }
+
+    // ---------------------------------------------------------------- assets
+
+    static void Folder(string path)
+    {
+        if (AssetDatabase.IsValidFolder(path)) return;
+        AssetDatabase.CreateFolder(Path.GetDirectoryName(path).Replace('\\', '/'), Path.GetFileName(path));
+    }
+
+    class Mats
+    {
+        public Material floor = Mat("Floor", new Color(0.17f, 0.18f, 0.26f));
+        public Material stripe = Mat("Stripe", new Color(0.85f, 0.85f, 0.9f));
+        public Material curb = Mat("Curb", new Color(0.35f, 0.4f, 0.55f));
+        public Material hazard = Mat("Hazard", new Color(0.9f, 0.16f, 0.22f));
+        public Material hurdle = Mat("Hurdle", new Color(1f, 0.55f, 0.1f));
+        public Material bar = Mat("Bar", new Color(0.6f, 0.35f, 0.95f));
+        public Material player = Mat("Player", new Color(0.0f, 0.95f, 0.83f));
+        public Material finish = Mat("Finish", new Color(0.98f, 0.82f, 0.2f));
+    }
+
+    static Material Mat(string name, Color c)
+    {
+        string path = $"{MatDir}/{name}.mat";
+        var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (m == null)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Simple Lit") ?? Shader.Find("Universal Render Pipeline/Lit");
+            m = new Material(shader);
+            AssetDatabase.CreateAsset(m, path);
+        }
+        m.SetColor("_BaseColor", c);
+        EditorUtility.SetDirty(m);
+        return m;
+    }
+
+    // Week 9 Lab A audio budget: short SFX, Decompress On Load, ADPCM, mono, 22050 Hz.
+    static void ConfigureAudio()
+    {
+        foreach (var name in new[] { "lane", "jump", "slide", "coin", "crash", "win" })
+        {
+            string path = $"{AudioDir}/{name}.wav";
+            AssetDatabase.ImportAsset(path);
+            if (!(AssetImporter.GetAtPath(path) is AudioImporter imp)) { Debug.LogWarning($"[setup] missing {path}"); continue; }
+            imp.forceToMono = true;
+            var s = imp.defaultSampleSettings;
+            s.loadType = AudioClipLoadType.DecompressOnLoad;
+            s.compressionFormat = AudioCompressionFormat.ADPCM;
+            s.sampleRateSetting = AudioSampleRateSetting.OverrideSampleRate;
+            s.sampleRateOverride = 22050;
+            imp.defaultSampleSettings = s;
+            imp.SaveAndReimport();
+        }
+    }
+
+    static AudioClip Clip(string name) => AssetDatabase.LoadAssetAtPath<AudioClip>($"{AudioDir}/{name}.wav");
+
+    static GameObject Cube(string name, Transform parent, Vector3 pos, Vector3 scale, Material m, bool shadows)
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        go.name = name;
+        Object.DestroyImmediate(go.GetComponent<Collider>());   // hit tests are done in code, no physics
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = pos;
+        go.transform.localScale = scale;
+        var r = go.GetComponent<MeshRenderer>();
+        r.sharedMaterial = m;
+        r.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        return go;
+    }
+
+    // Six road pieces. Obstacles: (kind, lane sign, centre z, depth).
+    // block  = tall red block in one lane (switch lanes)
+    // hurdle = low orange barrier across both lanes (jump)
+    // bar    = purple overhead bar across both lanes (slide)
+    const int Block = 0, Hurdle = 1, Bar = 2;
+
+    static Chunk[] CreateChunkPrefabs(Mats mats)
+    {
+        // Remove old pieces so the pool only picks up the current set.
+        foreach (var g in AssetDatabase.FindAssets("t:Prefab", new[] { ChunkDir }))
+            AssetDatabase.DeleteAsset(AssetDatabase.GUIDToAssetPath(g));
+
+        var patterns = new (string name, (int kind, float lane, float z, float depth)[] obs)[]
+        {
+            ("Chunk_0_Empty",  new (int, float, float, float)[0]),
+            ("Chunk_1_Block",  new[] { (Block, -1f, 10f, 1.2f) }),
+            ("Chunk_2_Hurdle", new[] { (Hurdle, 0f, 10f, 0.4f) }),
+            ("Chunk_3_Bar",    new[] { (Bar, 0f, 10f, 0.6f) }),
+            ("Chunk_4_Zigzag", new[] { (Block, -1f, 4f, 1.2f), (Block, 1f, 14f, 1.2f) }),
+            ("Chunk_5_Combo",  new[] { (Block, -1f, 2f, 1.2f), (Hurdle, 0f, 9f, 0.4f), (Bar, 0f, 18f, 0.6f) }),
+        };
+
+        var result = new Chunk[patterns.Length];
+        for (int i = 0; i < patterns.Length; i++)
+        {
+            var root = new GameObject(patterns[i].name);
+            var chunk = root.AddComponent<Chunk>();
+            chunk.length = 20f;
+            Cube("Floor", root.transform, new Vector3(0f, -0.1f, 10f), new Vector3(3.4f, 0.2f, 20f), mats.floor, false);
+            Cube("Stripe", root.transform, new Vector3(0f, 0.005f, 10f), new Vector3(0.08f, 0.01f, 20f), mats.stripe, false);
+            Cube("CurbL", root.transform, new Vector3(-1.85f, 0.15f, 10f), new Vector3(0.3f, 0.3f, 20f), mats.curb, false);
+            Cube("CurbR", root.transform, new Vector3(1.85f, 0.15f, 10f), new Vector3(0.3f, 0.3f, 20f), mats.curb, false);
+
+            var obs = patterns[i].obs;
+            chunk.obstacles = new Transform[obs.Length];
+            for (int k = 0; k < obs.Length; k++)
+            {
+                var (kind, lane, z, depth) = obs[k];
+                GameObject o;
+                if (kind == Block)
+                    o = Cube("block", root.transform, new Vector3(lane * 1.1f, 0.8f, z), new Vector3(1.6f, 1.6f, depth), mats.hazard, true);
+                else if (kind == Hurdle)
+                    o = Cube("hurdle", root.transform, new Vector3(0f, 0.25f, z), new Vector3(3.4f, 0.5f, depth), mats.hurdle, true);
+                else
+                {
+                    o = Cube("bar", root.transform, new Vector3(0f, 1.275f, z), new Vector3(3.4f, 1.45f, depth), mats.bar, true);
+                    // Posts are decoration only (outside the lanes, not in the hit test).
+                    Cube("PostL", root.transform, new Vector3(-1.85f, 0.3f, z), new Vector3(0.2f, 0.6f, 0.2f), mats.curb, true);
+                    Cube("PostR", root.transform, new Vector3(1.85f, 0.3f, z), new Vector3(0.2f, 0.6f, 0.2f), mats.curb, true);
+                }
+                chunk.obstacles[k] = o.transform;
+            }
+
+            string path = $"{ChunkDir}/{patterns[i].name}.prefab";
+            var prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
+            Object.DestroyImmediate(root);
+            result[i] = prefab.GetComponent<Chunk>();
+        }
+        return result;
+    }
+
+    // ---------------------------------------------------------------- settings
+
+    // Week 9 Lab A: Low / Mid / High, one URP asset each, Mid is the Android default.
+    static void CreateQualityLevels()
+    {
+        var low = UrpCopy("URP-Low", 0.75f, 1, false, 1024, 20f, false);
+        var mid = UrpCopy("URP-Mid", 0.9f, 2, true, 1024, 20f, true);
+        var high = UrpCopy("URP-High", 1f, 4, true, 2048, 40f, true);
+        if (low == null || mid == null || high == null) return;
+
+        var qsAsset = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/QualitySettings.asset")[0];
+        var so = new SerializedObject(qsAsset);
+        var arr = so.FindProperty("m_QualitySettings");
+
+        if (arr.arraySize == 0 || arr.GetArrayElementAtIndex(0).FindPropertyRelative("name").stringValue != "Low")
+        {
+            int mobile = 0;
+            for (int i = 0; i < arr.arraySize; i++)
+                if (arr.GetArrayElementAtIndex(i).FindPropertyRelative("name").stringValue == "Mobile") mobile = i;
+            arr.InsertArrayElementAtIndex(mobile);
+            arr.InsertArrayElementAtIndex(mobile);
+            for (int k = 0; k < 3; k++) arr.MoveArrayElement(mobile + k, k);
+        }
+
+        ConfigureLevel(arr.GetArrayElementAtIndex(0), "Low", low, 1, 0);
+        ConfigureLevel(arr.GetArrayElementAtIndex(1), "Mid", mid, 0, 1);
+        ConfigureLevel(arr.GetArrayElementAtIndex(2), "High", high, 0, 2);
+
+        var map = so.FindProperty("m_PerPlatformDefaultQuality");
+        if (map != null)
+            for (int i = 0; i < map.arraySize; i++)
+            {
+                var e = map.GetArrayElementAtIndex(i);
+                var first = e.FindPropertyRelative("first");
+                var second = e.FindPropertyRelative("second");
+                if (first == null || second == null) continue;
+                if (first.stringValue == "Android") second.intValue = 1;
+                if (first.stringValue == "Standalone") second.intValue = arr.arraySize - 1;
+            }
+        var current = so.FindProperty("m_CurrentQuality");
+        if (current != null) current.intValue = 1;
+        so.ApplyModifiedPropertiesWithoutUndo();
+        AssetDatabase.SaveAssets();
+    }
+
+    static void ConfigureLevel(SerializedProperty level, string name, RenderPipelineAsset rp, int mipLimit, int aniso)
+    {
+        level.FindPropertyRelative("name").stringValue = name;
+        Prop(level, "customRenderPipeline", p => p.objectReferenceValue = rp);
+        Prop(level, "globalTextureMipmapLimit", p => p.intValue = mipLimit);
+        Prop(level, "anisotropicTextures", p => p.intValue = aniso);
+        Prop(level, "streamingMipmapsActive", p => p.boolValue = true);
+        Prop(level, "vSyncCount", p => p.intValue = 0);
+    }
+
+    static void Prop(SerializedProperty parent, string name, System.Action<SerializedProperty> set)
+    {
+        var p = parent.FindPropertyRelative(name);
+        if (p != null) set(p); else Debug.LogWarning($"[setup] quality field {name} not found");
+    }
+
+    static UniversalRenderPipelineAsset UrpCopy(string name, float scale, int msaa, bool shadows, int shadowRes, float shadowDist, bool hdr)
+    {
+        const string src = "Assets/Settings/Mobile_RPAsset.asset";
+        string dst = $"Assets/Settings/{name}.asset";
+        if (AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(dst) == null && !AssetDatabase.CopyAsset(src, dst))
+        {
+            Debug.LogError($"[setup] could not copy {src} to {dst}");
+            return null;
+        }
+        var a = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(dst);
+        var so = new SerializedObject(a);
+        void F(string f, float v) { var p = so.FindProperty(f); if (p != null) p.floatValue = v; }
+        void I(string f, int v) { var p = so.FindProperty(f); if (p != null) p.intValue = v; }
+        void B(string f, bool v) { var p = so.FindProperty(f); if (p != null) p.boolValue = v; }
+        F("m_RenderScale", scale);
+        I("m_MSAA", msaa);
+        B("m_MainLightShadowsSupported", shadows);
+        I("m_MainLightShadowmapResolution", shadowRes);
+        F("m_ShadowDistance", shadowDist);
+        B("m_SupportsHDR", hdr);
+        so.ApplyModifiedPropertiesWithoutUndo();
+        EditorUtility.SetDirty(a);
+        return a;
+    }
+
+    static void ConfigurePlayer()
+    {
+        PlayerSettings.productName = "Pixel Sprint";
+        if (PlayerSettings.bundleVersion != "0.9.0")
+        {
+            PlayerSettings.bundleVersion = "0.9.0";
+            PlayerSettings.Android.bundleVersionCode = Mathf.Max(PlayerSettings.Android.bundleVersionCode + 1, 3);
+        }
+        PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;   // MDA: portrait, one thumb
+        PlayerSettings.Android.optimizedFramePacing = true;
+        PlayerSettings.Android.renderOutsideSafeArea = true;
+        PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+        PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+        PlayerSettings.Android.forceInternetPermission = false;   // the game makes no network calls
+        Debug.Log($"[setup] Player: {PlayerSettings.productName} v{PlayerSettings.bundleVersion} " +
+                  $"code {PlayerSettings.Android.bundleVersionCode}, Portrait, IL2CPP, ARM64. " +
+                  "If your Android Build Profile overrides Player Settings, set the same values there.");
+    }
+
+    static void SetBuildScenes()
+    {
+        EditorBuildSettings.scenes = new[]
+        {
+            new EditorBuildSettingsScene($"{ScenesDir}/Boot.unity", true),
+            new EditorBuildSettingsScene($"{ScenesDir}/Menu.unity", true),
+            new EditorBuildSettingsScene($"{ScenesDir}/Game.unity", true),
+            new EditorBuildSettingsScene($"{ScenesDir}/Result.unity", true),
+        };
+    }
+
+    // ---------------------------------------------------------------- scenes
+
+    static UnityEngine.SceneManagement.Scene NewScene() =>
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+    static void Save(UnityEngine.SceneManagement.Scene s, string name) =>
+        EditorSceneManager.SaveScene(s, $"{ScenesDir}/{name}.unity");
+
+    static Camera MakeCamera(bool tagMain)
+    {
+        var go = new GameObject("Main Camera");
+        if (tagMain) go.tag = "MainCamera";
+        var cam = go.AddComponent<Camera>();
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = Bg;
+        go.AddComponent<UniversalAdditionalCameraData>();
+        return cam;
+    }
+
+    static void BuildBoot()
+    {
+        var scene = NewScene();
+        var cam = MakeCamera(true);
+        cam.cullingMask = 0;
+
+        var app = new GameObject("App");
+        app.AddComponent<MobileBootstrap>();
+        app.AddComponent<AudioListener>();   // one persistent listener for every scene
+        app.AddComponent<DeviceTier>();
+        app.AddComponent<Bootstrap>();
+        var loader = app.AddComponent<SceneLoader>();
+        app.AddComponent<LifecycleGuard>();
+        app.AddComponent<BackRouter>();
+        app.AddComponent<TapSwipeInput>();
+        app.AddComponent<Wallet>();
+        app.AddComponent<WalletPersistence>();
+        app.AddComponent<FrameTimeSampler>();
+        app.AddComponent<AdaptiveBootstrap>();
+        var probe = app.AddComponent<RenderScaleProbe>();
+        var appUi = app.AddComponent<AppUI>();
+
+        var es = new GameObject("EventSystem");
+        es.transform.SetParent(app.transform, false);
+        es.AddComponent<EventSystem>();
+        es.AddComponent<InputSystemUIInputModule>().AssignDefaultActions();
+
+        var canvas = MakeCanvas("AppCanvas", app.transform, 100, out var safe);
+
+        // Performance overlay (Week 7 Lab B), top-left inside the safe area.
+        var overlay = canvas.gameObject.AddComponent<ThermalOverlay>();
+        var numbers = Text("ThermalLabel", safe, "-- ms", 30, TextAlignmentOptions.TopLeft, false);
+        Place(numbers.rectTransform, new Vector2(0, 1), new Vector2(20, -200), new Vector2(560, 90));
+        var status = Text("ThermalStatus", safe, "", 26, TextAlignmentOptions.TopLeft, false);
+        Place(status.rectTransform, new Vector2(0, 1), new Vector2(20, -290), new Vector2(700, 50));
+        SetRef(overlay, "label", numbers);
+        SetRef(overlay, "status", status);
+
+        // Render-scale probe button (Week 3 Lab A), Development Builds only.
+        var probeBtn = Button("ProbeButton", safe, "Probe", ButtonCol, 30);
+        Place((RectTransform)probeBtn.transform, new Vector2(0, 0), new Vector2(20, 20), new Vector2(170, 90));
+        On(probeBtn, probe.Toggle);
+        SetRef(probe, "probeButton", probeBtn.gameObject);
+
+        // Pause panel (Week 2 Lab B).
+        var pauseMenu = canvas.gameObject.AddComponent<PauseMenu>();
+        var pausePanel = FullPanel("PausePanel", canvas, Dim, out var pauseCol);
+        Title(pauseCol, "Paused");
+        On(MenuButton(pauseCol, "Resume", Accent), pauseMenu.OnResumePressed);
+        On(MenuButton(pauseCol, "Settings", ButtonCol), pauseMenu.OnSettingsPressed);
+        On(MenuButton(pauseCol, "Main menu", ButtonCol), pauseMenu.OnMenuPressed);
+        SetRef(pauseMenu, "panel", pausePanel);
+
+        // Settings panel.
+        var settingsGo = FullPanel("SettingsPanel", canvas, Panel, out var setCol);
+        var settings = settingsGo.AddComponent<SettingsPanel>();
+        Title(setCol, "Settings");
+        var hap = ToggleRow(setCol, "Vibration on crash");
+        var motion = ToggleRow(setCol, "Reduce motion (no screen shake)");
+        var ov = ToggleRow(setCol, "Performance overlay");
+        UnityEventTools.AddPersistentListener(hap.onValueChanged, new UnityAction<bool>(settings.SetHaptics));
+        UnityEventTools.AddPersistentListener(motion.onValueChanged, new UnityAction<bool>(settings.SetReduceMotion));
+        UnityEventTools.AddPersistentListener(ov.onValueChanged, new UnityAction<bool>(settings.SetOverlay));
+        var sizeLabel = Text("TextSizeLabel", setCol, "Text size: Normal", 44, TextAlignmentOptions.Left);
+        Layout(sizeLabel.gameObject, 80);
+        var sizeRow = Rect("TextSizeRow", setCol);
+        Layout(sizeRow.gameObject, 130);
+        var h = sizeRow.gameObject.AddComponent<HorizontalLayoutGroup>();
+        h.spacing = 20; h.childControlWidth = h.childControlHeight = true; h.childForceExpandWidth = h.childForceExpandHeight = true;
+        On(Button("Small", sizeRow, "Small", ButtonCol, 40), settings.SetTextSmall);
+        On(Button("Normal", sizeRow, "Normal", ButtonCol, 44), settings.SetTextNormal);
+        On(Button("Large", sizeRow, "Large", ButtonCol, 52), settings.SetTextLarge);
+        On(MenuButton(setCol, "About", ButtonCol), settings.OpenAbout);
+        On(MenuButton(setCol, "Close", Accent), settings.Close);
+        SetRef(settings, "hapticsToggle", hap);
+        SetRef(settings, "reduceMotionToggle", motion);
+        SetRef(settings, "overlayToggle", ov);
+        SetRef(settings, "textSizeLabel", sizeLabel);
+
+        // About panel with the build stamp (Week 8 Lab A).
+        var aboutGo = FullPanel("AboutPanel", canvas, Panel, out var aboutCol);
+        Title(aboutCol, "About");
+        var stamp = Text("BuildLabel", aboutCol, "build stamp", 36, TextAlignmentOptions.TopLeft);
+        Layout(stamp.gameObject, 560);
+        var bs = aboutGo.AddComponent<BuildStamp>();
+        SetRef(bs, "label", stamp);
+        On(MenuButton(aboutCol, "Close", Accent), appUi.CloseTop);
+
+        appUi.pausePanel = pausePanel;
+        appUi.settingsPanel = settingsGo;
+        appUi.aboutPanel = aboutGo;
+
+        // Loading screen (Week 5 Lab B): last child so it draws on top.
+        var loading = Rect("LoadingScreen", canvas);
+        Stretch(loading);
+        loading.gameObject.AddComponent<Image>().color = Color.black;
+        var lt = Text("LoadingText", loading, "Loading", 56, TextAlignmentOptions.Center);
+        Place(lt.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, 80), new Vector2(800, 100));
+        var bar = MakeSlider(loading);
+        SetRef(loader, "bar", bar);
+        SetRef(loader, "loadingScreen", loading.gameObject);
+
+        // Panels start hidden; AppUI / PauseMenu / SceneLoader show them when needed.
+        pausePanel.SetActive(false);
+        settingsGo.SetActive(false);
+        aboutGo.SetActive(false);
+        loading.gameObject.SetActive(false);
+
+        Save(scene, "Boot");
+    }
+
+    static void BuildMenu()
+    {
+        var scene = NewScene();
+        MakeCamera(true);
+        var canvas = MakeCanvas("Canvas", null, 0, out var safe);
+        var col = Column(safe, 0.5f);
+
+        var title = Text("Title", col, "PIXEL SPRINT", 120, TextAlignmentOptions.Center);
+        title.color = Accent; title.fontStyle = FontStyles.Bold;
+        Layout(title.gameObject, 200);
+        var best = Text("Best", col, "Best 0 m", 50, TextAlignmentOptions.Center);
+        Layout(best.gameObject, 90);
+        var how = Text("HowTo", col, "Swipe left/right to dodge, up to jump, down to slide", 40, TextAlignmentOptions.Center);
+        how.color = new Color(1, 1, 1, 0.75f);
+        Layout(how.gameObject, 120);
+
+        var menu = canvas.gameObject.AddComponent<MenuScreen>();
+        var play = MenuButton(col, "PLAY", Accent, 72, 220);
+        On(play, menu.OnPlay);
+
+        var coins = Text("Coins", col, "Coins 0", 48, TextAlignmentOptions.Center);
+        coins.color = Gold;
+        Layout(coins.gameObject, 90);
+        var upgrade = MenuButton(col, "Upgrade", ButtonCol, 40);
+        var hud = canvas.gameObject.AddComponent<WalletHud>();
+        On(upgrade, hud.OnUpgradePressed);
+        SetRef(hud, "coinsLabel", coins);
+        SetRef(hud, "upgradeLabel", upgrade.GetComponentInChildren<TextMeshProUGUI>());
+        SetRef(hud, "upgradeButton", upgrade);
+
+        On(MenuButton(col, "Settings", ButtonCol), menu.OnSettings);
+
+        SetRef(menu, "bestLabel", best);
+        canvas.gameObject.AddComponent<MenuReady>();
+        Save(scene, "Menu");
+    }
+
+    static void BuildResult()
+    {
+        var scene = NewScene();
+        MakeCamera(true);
+        var canvas = MakeCanvas("Canvas", null, 0, out var safe);
+        var col = Column(safe, 0.5f);
+        var result = canvas.gameObject.AddComponent<ResultScreen>();
+
+        var title = Text("Title", col, "Crashed!", 96, TextAlignmentOptions.Center);
+        title.fontStyle = FontStyles.Bold;
+        Layout(title.gameObject, 170);
+        var score = Text("Score", col, "0 m", 80, TextAlignmentOptions.Center);
+        score.color = Accent;
+        Layout(score.gameObject, 130);
+        var best = Text("Best", col, "Best 0 m", 46, TextAlignmentOptions.Center);
+        Layout(best.gameObject, 80);
+        var earned = Text("Earned", col, "+0 coins", 46, TextAlignmentOptions.Center);
+        earned.color = Gold;
+        Layout(earned.gameObject, 80);
+
+        On(MenuButton(col, "PLAY AGAIN", Accent, 64, 220), result.OnRetry);
+
+        var coins = Text("Coins", col, "Coins 0", 44, TextAlignmentOptions.Center);
+        coins.color = Gold;
+        Layout(coins.gameObject, 80);
+        var upgrade = MenuButton(col, "Upgrade", ButtonCol, 40);
+        var hud = canvas.gameObject.AddComponent<WalletHud>();
+        On(upgrade, hud.OnUpgradePressed);
+        SetRef(hud, "coinsLabel", coins);
+        SetRef(hud, "upgradeLabel", upgrade.GetComponentInChildren<TextMeshProUGUI>());
+        SetRef(hud, "upgradeButton", upgrade);
+
+        On(MenuButton(col, "Main menu", ButtonCol), result.OnMenu);
+
+        SetRef(result, "titleLabel", title);
+        SetRef(result, "scoreLabel", score);
+        SetRef(result, "bestLabel", best);
+        SetRef(result, "coinsLabel", earned);
+        Save(scene, "Result");
+    }
+
+    static void BuildGame(Chunk[] chunks, Mats mats)
+    {
+        var scene = NewScene();
+
+        RenderSettings.fog = true;
+        RenderSettings.fogMode = FogMode.Linear;
+        RenderSettings.fogColor = Bg;
+        RenderSettings.fogStartDistance = 45f;
+        RenderSettings.fogEndDistance = 120f;
+        RenderSettings.ambientMode = AmbientMode.Flat;
+        RenderSettings.ambientLight = new Color(0.45f, 0.47f, 0.55f);
+
+        var lightGo = new GameObject("Directional Light");
+        var light = lightGo.AddComponent<Light>();
+        light.type = LightType.Directional;
+        light.shadows = LightShadows.Hard;
+        light.intensity = 1.1f;
+        lightGo.transform.rotation = Quaternion.Euler(55f, -30f, 0f);
+
+        var cam = MakeCamera(true);
+        cam.farClipPlane = 130f;
+        var follow = cam.gameObject.AddComponent<CameraFollow>();
+
+        var playerGo = new GameObject("Player");
+        var player = playerGo.AddComponent<RunnerPlayer>();
+        var visual = Cube("Visual", playerGo.transform, new Vector3(0, 0.45f, 0), new Vector3(0.8f, 0.8f, 0.8f), mats.player, true);
+        player.visual = visual.transform;
+        follow.target = playerGo.transform;
+
+        var poolGo = new GameObject("ChunkPool");
+        var pool = poolGo.AddComponent<ChunkPool>();
+        // Reload from disk: references kept in memory across NewScene calls can go stale.
+        var loaded = new Chunk[chunks.Length];
+        var guids = AssetDatabase.FindAssets("t:Prefab", new[] { ChunkDir });
+        var paths = new System.Collections.Generic.List<string>();
+        foreach (var g in guids) paths.Add(AssetDatabase.GUIDToAssetPath(g));
+        paths.Sort(System.StringComparer.Ordinal);
+        loaded = new Chunk[paths.Count];
+        for (int i = 0; i < paths.Count; i++)
+            loaded[i] = AssetDatabase.LoadAssetAtPath<GameObject>(paths[i]).GetComponent<Chunk>();
+        SetArray(pool, "prefabs", loaded);
+        Debug.Log($"[setup] chunk pool has {loaded.Length} road pieces");
+        var spawner = new GameObject("ChunkSpawner").AddComponent<ChunkSpawner>();
+        SetRef(spawner, "pool", pool);
+
+        var gate = new GameObject("FinishGate");
+        Cube("PostL", gate.transform, new Vector3(-2f, 1.5f, 0f), new Vector3(0.3f, 3f, 0.3f), mats.finish, true);
+        Cube("PostR", gate.transform, new Vector3(2f, 1.5f, 0f), new Vector3(0.3f, 3f, 0.3f), mats.finish, true);
+        Cube("Banner", gate.transform, new Vector3(0f, 3f, 0f), new Vector3(4.3f, 0.5f, 0.2f), mats.finish, true);
+
+        // HUD (safe area) + full-screen flash outside it.
+        var canvas = MakeCanvas("HUD", null, 0, out var safe);
+        var flashRt = Rect("Flash", canvas);
+        Stretch(flashRt);
+        flashRt.SetAsFirstSibling();
+        var flash = flashRt.gameObject.AddComponent<Image>();
+        flash.raycastTarget = false; flash.enabled = false;
+
+        var hud = canvas.gameObject.AddComponent<GameHud>();
+        var dist = Text("Distance", safe, "0 / 600 m", 52, TextAlignmentOptions.TopLeft);
+        Place(dist.rectTransform, new Vector2(0, 1), new Vector2(30, -30), new Vector2(600, 80));
+        var coins = Text("Coins", safe, "0", 52, TextAlignmentOptions.TopLeft);
+        coins.color = Gold;
+        Place(coins.rectTransform, new Vector2(0, 1), new Vector2(30, -105), new Vector2(300, 70));
+        var popup = Text("CoinPopup", safe, "+3", 52, TextAlignmentOptions.TopLeft);
+        popup.color = Gold; popup.enabled = false;
+        Place(popup.rectTransform, new Vector2(0, 1), new Vector2(200, -105), new Vector2(200, 70));
+        var pause = Button("PauseButton", safe, "II", ButtonCol, 60);
+        Place((RectTransform)pause.transform, new Vector2(1, 1), new Vector2(-30, -30), new Vector2(150, 150));
+        On(pause, hud.OnPausePressed);
+        var countdown = Text("Countdown", safe, "3", 220, TextAlignmentOptions.Center);
+        countdown.fontStyle = FontStyles.Bold;
+        Place(countdown.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, 200), new Vector2(500, 300));
+        var hint = Text("Hint", safe, "Swipe left/right: switch lane\nUp: jump the orange hurdle\nDown: slide under the purple bar", 46, TextAlignmentOptions.Center);
+        Place(hint.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -500), new Vector2(980, 260));
+
+        SetRef(hud, "distanceLabel", dist);
+        SetRef(hud, "coinsLabel", coins);
+        SetRef(hud, "countdownLabel", countdown);
+        SetRef(hud, "hint", hint.gameObject);
+
+        var fxGo = new GameObject("FeedbackFx");
+        var source = fxGo.AddComponent<AudioSource>();
+        source.playOnAwake = false;
+        var fx = fxGo.AddComponent<FeedbackFx>();
+        SetRef(fx, "source", source);
+        SetRef(fx, "laneClip", Clip("lane"));
+        SetRef(fx, "jumpClip", Clip("jump"));
+        SetRef(fx, "slideClip", Clip("slide"));
+        SetRef(fx, "coinClip", Clip("coin"));
+        SetRef(fx, "crashClip", Clip("crash"));
+        SetRef(fx, "winClip", Clip("win"));
+        SetRef(fx, "flash", flash);
+        SetRef(fx, "coinPopup", popup);
+        SetRef(fx, "cameraFollow", follow);
+
+        var gm = new GameObject("GameManager").AddComponent<GameManager>();
+        SetRef(gm, "player", player);
+        SetRef(gm, "spawner", spawner);
+        SetRef(gm, "fx", fx);
+        SetRef(gm, "hud", hud);
+        SetRef(gm, "finishGate", gate.transform);
+
+        Save(scene, "Game");
+    }
+
+    // ---------------------------------------------------------------- UI helpers
+
+    static RectTransform MakeCanvas(string name, Transform parent, int order, out RectTransform safe)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        go.layer = 5;
+        if (parent) go.transform.SetParent(parent, false);
+        var c = go.GetComponent<Canvas>();
+        c.renderMode = RenderMode.ScreenSpaceOverlay;
+        c.sortingOrder = order;
+        var s = go.GetComponent<CanvasScaler>();
+        s.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        s.referenceResolution = new Vector2(1080, 1920);
+        s.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+        s.matchWidthOrHeight = 0f;
+        safe = Rect("SafeArea", go.transform);
+        Stretch(safe);
+        safe.gameObject.AddComponent<SafeArea>();
+        return (RectTransform)go.transform;
+    }
+
+    static RectTransform Rect(string name, Transform parent)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.layer = 5;
+        go.transform.SetParent(parent, false);
+        return (RectTransform)go.transform;
+    }
+
+    static void Stretch(RectTransform rt)
+    {
+        rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+    }
+
+    static void Place(RectTransform rt, Vector2 anchor, Vector2 pos, Vector2 size)
+    {
+        rt.anchorMin = rt.anchorMax = anchor;
+        rt.pivot = anchor;
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = size;
+    }
+
+    static void Layout(GameObject go, float height)
+    {
+        if (!go.TryGetComponent(out LayoutElement le)) le = go.AddComponent<LayoutElement>();
+        le.preferredHeight = height;
+        le.minHeight = height;
+    }
+
+    static TextMeshProUGUI Text(string name, Transform parent, string text, float size, TextAlignmentOptions align, bool scalable = true)
+    {
+        var rt = Rect(name, parent);
+        var t = rt.gameObject.AddComponent<TextMeshProUGUI>();
+        if (TMP_Settings.defaultFontAsset) t.font = TMP_Settings.defaultFontAsset;
+        t.text = text;
+        t.fontSize = size;
+        t.enableAutoSizing = false;            // TextScale needs Auto Size off
+        t.alignment = align;
+        t.color = Color.white;
+        t.textWrappingMode = TextWrappingModes.Normal;
+        t.overflowMode = TextOverflowModes.Truncate;   // default font has no ellipsis glyph
+        t.raycastTarget = false;
+        if (scalable) rt.gameObject.AddComponent<TextScale>();
+        return t;
+    }
+
+    static Sprite Builtin(string n) => AssetDatabase.GetBuiltinExtraResource<Sprite>($"UI/Skin/{n}.psd");
+
+    static Button Button(string name, Transform parent, string label, Color color, float fontSize)
+    {
+        var rt = Rect(name, parent);
+        var img = rt.gameObject.AddComponent<Image>();
+        img.sprite = Builtin("UISprite");
+        img.type = Image.Type.Sliced;
+        img.color = color;
+        var b = rt.gameObject.AddComponent<Button>();
+        b.targetGraphic = img;
+        var t = Text("Label", rt, label, fontSize, TextAlignmentOptions.Center);
+        Stretch(t.rectTransform);
+        t.margin = new Vector4(16, 0, 16, 0);
+        return b;
+    }
+
+    // Full-width button in a column; 150 px at 1080 reference is well above 48 dp.
+    static Button MenuButton(Transform col, string label, Color color, float fontSize = 52, float height = 150)
+    {
+        var b = Button(label.Replace(" ", ""), col, label, color, fontSize);
+        Layout(b.gameObject, height);
+        return b;
+    }
+
+    static void Title(Transform col, string text)
+    {
+        var t = Text("Title", col, text, 84, TextAlignmentOptions.Center);
+        t.fontStyle = FontStyles.Bold;
+        Layout(t.gameObject, 150);
+    }
+
+    static RectTransform Column(Transform parent, float anchorY)
+    {
+        var rt = Rect("Column", parent);
+        rt.anchorMin = new Vector2(0.5f, anchorY); rt.anchorMax = new Vector2(0.5f, anchorY);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(920, 0);
+        var v = rt.gameObject.AddComponent<VerticalLayoutGroup>();
+        v.spacing = 26;
+        v.childAlignment = TextAnchor.MiddleCenter;
+        v.childControlWidth = v.childControlHeight = true;
+        v.childForceExpandWidth = true; v.childForceExpandHeight = false;
+        var fit = rt.gameObject.AddComponent<ContentSizeFitter>();
+        fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        return rt;
+    }
+
+    static GameObject FullPanel(string name, Transform canvas, Color color, out RectTransform column)
+    {
+        var rt = Rect(name, canvas);
+        Stretch(rt);
+        rt.gameObject.AddComponent<Image>().color = color;   // also blocks taps to the game behind
+        var safe = Rect("SafeArea", rt);
+        Stretch(safe);
+        safe.gameObject.AddComponent<SafeArea>();
+        column = Column(safe, 0.5f);
+        return rt.gameObject;
+    }
+
+    static Toggle ToggleRow(Transform col, string label)
+    {
+        var rt = Rect(label.Split(' ')[0] + "Toggle", col);
+        Layout(rt.gameObject, 120);
+        var hit = rt.gameObject.AddComponent<Image>();
+        hit.color = new Color(1, 1, 1, 0.04f);
+        var box = Rect("Box", rt);
+        Place(box, new Vector2(1, 0.5f), new Vector2(-10, 0), new Vector2(100, 100));
+        var boxImg = box.gameObject.AddComponent<Image>();
+        boxImg.sprite = Builtin("UISprite"); boxImg.type = Image.Type.Sliced; boxImg.color = ButtonCol;
+        var check = Rect("Check", box);
+        Stretch(check);
+        check.offsetMin = new Vector2(14, 14); check.offsetMax = new Vector2(-14, -14);
+        var checkImg = check.gameObject.AddComponent<Image>();
+        checkImg.sprite = Builtin("Checkmark"); checkImg.color = Accent;
+        var t = Text("Label", rt, label, 42, TextAlignmentOptions.MidlineLeft);
+        Stretch(t.rectTransform);
+        t.rectTransform.offsetMin = new Vector2(20, 0);
+        t.rectTransform.offsetMax = new Vector2(-130, 0);
+        var toggle = rt.gameObject.AddComponent<Toggle>();
+        toggle.targetGraphic = boxImg;
+        toggle.graphic = checkImg;
+        toggle.isOn = false;
+        return toggle;
+    }
+
+    static Slider MakeSlider(Transform parent)
+    {
+        var rt = Rect("Bar", parent);
+        Place(rt, new Vector2(0.5f, 0.5f), new Vector2(0, -40), new Vector2(800, 40));
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        var bg = Rect("Background", rt);
+        Stretch(bg);
+        var bgImg = bg.gameObject.AddComponent<Image>();
+        bgImg.sprite = Builtin("Background"); bgImg.type = Image.Type.Sliced; bgImg.color = ButtonCol;
+        var area = Rect("Fill Area", rt);
+        Stretch(area);
+        var fill = Rect("Fill", area);
+        Stretch(fill);
+        var fillImg = fill.gameObject.AddComponent<Image>();
+        fillImg.sprite = Builtin("UISprite"); fillImg.type = Image.Type.Sliced; fillImg.color = Accent;
+        var s = rt.gameObject.AddComponent<Slider>();
+        s.fillRect = fill;
+        s.handleRect = null;
+        s.interactable = false;
+        s.transition = Selectable.Transition.None;
+        s.minValue = 0; s.maxValue = 1; s.value = 0;
+        return s;
+    }
+
+    static void On(Button b, UnityAction call) => UnityEventTools.AddPersistentListener(b.onClick, call);
+
+    static void SetRef(Object target, string field, Object value)
+    {
+        var so = new SerializedObject(target);
+        var p = so.FindProperty(field);
+        if (p == null) { Debug.LogError($"[setup] {target.GetType().Name}.{field} not found"); return; }
+        p.objectReferenceValue = value;
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    static void SetArray(Object target, string field, Object[] values)
+    {
+        var so = new SerializedObject(target);
+        var p = so.FindProperty(field);
+        if (p == null) { Debug.LogError($"[setup] {target.GetType().Name}.{field} not found"); return; }
+        p.arraySize = values.Length;
+        for (int i = 0; i < values.Length; i++) p.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+}

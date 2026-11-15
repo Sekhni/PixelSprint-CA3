@@ -1,13 +1,12 @@
 using UnityEngine;
 
+// Week 1: keeps the screen awake and prints the [Boot] line.
+// The frame rate is set by DeviceTier.
+[DefaultExecutionOrder(-200)]
 public class MobileBootstrap : MonoBehaviour
 {
     void Awake()
     {
-        // Android defaults to 30 fps when targetFrameRate is -1.
-        Application.targetFrameRate = 60;
-        // vSyncCount is ignored on Android; keep it at 0.
-        QualitySettings.vSyncCount = 0;
         // Keep the screen on while the game is in the foreground.
         Screen.sleepTimeout = SleepTimeout.NeverSleep;
 

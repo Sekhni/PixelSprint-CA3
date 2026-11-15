@@ -1,7 +1,20 @@
 # Pixel Sprint
 One-thumb endless runner. Unity 6.6, Android (sideload), URP, IL2CPP, ARM64.
 
-The CA1 build is a title screen with a draft main menu, made to prove the signing, install and release pipeline.
+Swipe left or right to switch lanes past red blocks, up to jump orange hurdles, down to slide under purple bars. The run speeds up from 9 to 16 m/s; reach 600 m to clear the sprint. Coins from dodging buy a faster lane switch.
+
+## Controls
+- Swipe left / right: switch lane (Editor: arrow keys or A/D, or drag with the mouse)
+- Swipe up: jump over the orange hurdle (Editor: up arrow or W)
+- Swipe down: slide under the purple bar; in the air it drops you fast (Editor: down arrow or S)
+- Pause button (top-right) or Android back: pause / resume
+- Android back in menus: close the current panel; on the main menu it sends the app to the background
+- Settings: vibration, reduce motion, performance overlay, text size, About (build version and device model)
+
+## Project layout
+- Scenes: Boot (persistent App object, loading screen, settings), Menu, Game, Result. Boot is first in the build list.
+- `Assets/Scripts`: Core (bootstrap, scene loader, lifecycle, back button), Input, UI, Gameplay (state machine, pooled road chunks), Economy, Telemetry, Performance.
+- `Pixel Sprint > Build Everything` (Editor menu) regenerates the scenes, chunk prefabs, quality levels and Android player settings.
 
 ## Signing
 - Keystore: pixelsprint-release.keystore, stored outside the repo (not committed)
@@ -26,8 +39,14 @@ The CA1 build is a title screen with a draft main menu, made to prove the signin
 - Tested: Samsung Galaxy S22 (SM-S901B), Android 16, Vulkan, 1080x2340
 - Play target API policy: https://support.google.com/googleplay/android-developer/answer/11926878
 
+## Quality tiers
+Low / Mid / High quality levels (URP-Low/Mid/High). DeviceTier picks one from RAM and CPU cores at start-up. Low runs at 30 fps, Mid and High at 60.
+
+## Known issues
+See [KnownIssues.md](KnownIssues.md).
+
 ## Releases
-releases/ holds the release-signed APK. Tags: v0.2.0, v0.2.0-ca1.
+releases/ holds the release-signed APK. CA2 release tag: v0.2-CA2.
 
 ## AI assistance
-I used an AI assistant (Claude) to help plan the steps, troubleshoot adb, Git and Unity build problems, and draft documentation. I built and tested the project myself and can explain it.
+I used an AI assistant (Claude) to help plan the steps, troubleshoot adb, Git and Unity build problems, and draft documentation. For CA2, Claude drafted the gameplay, lifecycle, economy, telemetry and performance scripts from the lab sheets, plus the editor script that builds the scenes and the document templates. I reviewed the code, ran it in the Editor and on my phone, tuned the values, and took every measurement in the Baseline Sheet myself.
