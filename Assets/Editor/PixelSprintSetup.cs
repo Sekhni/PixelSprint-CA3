@@ -22,6 +22,11 @@ public static class PixelSprintSetup
     const string MatDir = "Assets/Art/Materials";
     const string ChunkDir = "Assets/Prefabs/Chunks";
     const string AudioDir = "Assets/Audio";
+    const string ModelDir = "Assets/Art/Models";
+
+    // Road layout (metres). Lanes at +-LaneX; the player hitbox stays 0.7 m wide.
+    const float LaneX = 1.6f, RoadW = 4.6f, CurbX = 2.45f, LampX = 2.45f;   // lamps stand on the curbs
+    const float RobotSize = 1.2f;   // robot height as a fraction of the 0.8 m player box (about 0.96 m)
 
     static readonly Color Bg = new Color(0.08f, 0.09f, 0.16f);
     static readonly Color Panel = new Color(0.06f, 0.07f, 0.12f, 0.96f);
@@ -153,10 +158,10 @@ public static class PixelSprintSetup
             var root = new GameObject(patterns[i].name);
             var chunk = root.AddComponent<Chunk>();
             chunk.length = 20f;
-            Cube("Floor", root.transform, new Vector3(0f, -0.1f, 10f), new Vector3(3.4f, 0.2f, 20f), mats.floor, false);
+            Cube("Floor", root.transform, new Vector3(0f, -0.1f, 10f), new Vector3(RoadW, 0.2f, 20f), mats.floor, false);
             Cube("Stripe", root.transform, new Vector3(0f, 0.005f, 10f), new Vector3(0.08f, 0.01f, 20f), mats.stripe, false);
-            Cube("CurbL", root.transform, new Vector3(-1.85f, 0.15f, 10f), new Vector3(0.3f, 0.3f, 20f), mats.curb, false);
-            Cube("CurbR", root.transform, new Vector3(1.85f, 0.15f, 10f), new Vector3(0.3f, 0.3f, 20f), mats.curb, false);
+            Cube("CurbL", root.transform, new Vector3(-CurbX, 0.15f, 10f), new Vector3(0.3f, 0.3f, 20f), mats.curb, false);
+            Cube("CurbR", root.transform, new Vector3(CurbX, 0.15f, 10f), new Vector3(0.3f, 0.3f, 20f), mats.curb, false);
 
             var obs = patterns[i].obs;
             chunk.obstacles = new Transform[obs.Length];
@@ -165,17 +170,41 @@ public static class PixelSprintSetup
                 var (kind, lane, z, depth) = obs[k];
                 GameObject o;
                 if (kind == Block)
-                    o = Cube("block", root.transform, new Vector3(lane * 1.1f, 0.8f, z), new Vector3(1.6f, 1.6f, depth), mats.hazard, true);
+                    o = Cube("block", root.transform, new Vector3(lane * LaneX, 0.8f, z), new Vector3(1.8f, 1.6f, depth), mats.hazard, true);
                 else if (kind == Hurdle)
-                    o = Cube("hurdle", root.transform, new Vector3(0f, 0.25f, z), new Vector3(3.4f, 0.5f, depth), mats.hurdle, true);
+                    o = Cube("hurdle", root.transform, new Vector3(0f, 0.25f, z), new Vector3(RoadW, 0.5f, depth), mats.hurdle, true);
                 else
+                    o = Cube("bar", root.transform, new Vector3(0f, 1.275f, z), new Vector3(RoadW, 1.45f, depth), mats.bar, true);
+
+                // The cube is the hitbox. If the model exists, hide the cube and stretch the
+                // model to exactly the hitbox size, so what you see is what you can hit.
+                var model = Model(kind == Block ? "Kenney/dumpster.fbx"
+                                : kind == Hurdle ? "Kenney/construction-barrier.fbx"
+                                : "Kenney/construction-barrier.fbx");
+                if (model != null)
                 {
-                    o = Cube("bar", root.transform, new Vector3(0f, 1.275f, z), new Vector3(3.4f, 1.45f, depth), mats.bar, true);
+                    o.GetComponent<MeshRenderer>().enabled = false;
+                    // Fit in chunk space, then parent to the hitbox keeping its world size, so the
+                    // model moves with the hitbox when Chunk.Activate mirrors it to the other lane.
+                    var vis = Fit(model, root.transform, "Model", o.transform.localPosition, o.transform.localScale, false);
+                    vis.transform.SetParent(o.transform, true);
+                }
+
+                if (kind == Bar)
+                {
                     // Posts are decoration only (outside the lanes, not in the hit test).
-                    Cube("PostL", root.transform, new Vector3(-1.85f, 0.3f, z), new Vector3(0.2f, 0.6f, 0.2f), mats.curb, true);
-                    Cube("PostR", root.transform, new Vector3(1.85f, 0.3f, z), new Vector3(0.2f, 0.6f, 0.2f), mats.curb, true);
+                    Cube("PostL", root.transform, new Vector3(-CurbX, 0.3f, z), new Vector3(0.2f, 0.6f, 0.2f), mats.curb, true);
+                    Cube("PostR", root.transform, new Vector3(CurbX, 0.3f, z), new Vector3(0.2f, 0.6f, 0.2f), mats.curb, true);
                 }
                 chunk.obstacles[k] = o.transform;
+            }
+
+            // Street lamps for decoration, outside the lanes (not in the hit test).
+            var lamp = Model("Kenney/light-square.fbx");
+            if (lamp != null)
+            {
+                Fit(lamp, root.transform, "LampL", new Vector3(-LampX, 1.5f, 10f), new Vector3(0.6f, 3f, 0.6f), true);
+                Fit(lamp, root.transform, "LampR", new Vector3(LampX, 1.5f, 10f), new Vector3(0.6f, 3f, 0.6f), true, 180f);
             }
 
             string path = $"{ChunkDir}/{patterns[i].name}.prefab";
@@ -537,7 +566,29 @@ public static class PixelSprintSetup
         var player = playerGo.AddComponent<RunnerPlayer>();
         var visual = Cube("Visual", playerGo.transform, new Vector3(0, 0.45f, 0), new Vector3(0.8f, 0.8f, 0.8f), mats.player, true);
         player.visual = visual.transform;
+        var robot = Model("Quaternius/Robot.fbx");
+        if (robot != null)
+        {
+            visual.GetComponent<MeshRenderer>().enabled = false;
+            // Set up the animation first: it re-imports the FBX, which would reset a fitted instance.
+            var ctrl = RobotController($"{ModelDir}/Quaternius/Robot.fbx");
+            robot = Model("Quaternius/Robot.fbx");
+            // Fit into the unit cube of Visual; RunnerPlayer scales Visual for standing and sliding.
+            // Sized by height: the model is measured in T-pose, so its width (arms out) is misleading.
+            var r = Fit(robot, visual.transform, "Robot", Vector3.zero, new Vector3(100f, RobotSize, 100f), true, 0f);
+            if (ctrl != null)
+            {
+                if (!r.TryGetComponent(out Animator anim)) anim = r.AddComponent<Animator>();
+                anim.runtimeAnimatorController = ctrl;
+                anim.applyRootMotion = false;
+                player.anim = anim;
+            }
+        }
         follow.target = playerGo.transform;
+        follow.offset = new Vector3(0f, 7f, -8.5f);   // higher and further back for the wider road
+        follow.pitch = 32f;
+        follow.horizontalFov = 52f;
+        player.laneX = LaneX;
 
         var poolGo = new GameObject("ChunkPool");
         var pool = poolGo.AddComponent<ChunkPool>();
@@ -583,7 +634,7 @@ public static class PixelSprintSetup
         var countdown = Text("Countdown", safe, "3", 220, TextAlignmentOptions.Center);
         countdown.fontStyle = FontStyles.Bold;
         Place(countdown.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, 200), new Vector2(500, 300));
-        var hint = Text("Hint", safe, "Swipe left/right: switch lane\nUp: jump the orange hurdle\nDown: slide under the purple bar", 46, TextAlignmentOptions.Center);
+        var hint = Text("Hint", safe, "Swipe left/right: dodge the bins\nUp: jump the low railing\nDown: slide under the beam", 46, TextAlignmentOptions.Center);
         Place(hint.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -500), new Vector2(980, 260));
 
         SetRef(hud, "distanceLabel", dist);
@@ -614,6 +665,95 @@ public static class PixelSprintSetup
         SetRef(gm, "finishGate", gate.transform);
 
         Save(scene, "Game");
+    }
+
+    // ---------------------------------------------------------------- model helpers
+
+    static GameObject Model(string file) => AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelDir}/{file}");
+
+    // Instantiates a model and scales/positions it so its bounds fill 'size' centred on 'center'
+    // (in the parent's local space). uniform keeps proportions (characters, lamps).
+    static GameObject Fit(GameObject asset, Transform parent, string name, Vector3 center, Vector3 size, bool uniform, float yaw = 0f)
+    {
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+        go.name = name;
+        go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.Euler(0f, yaw, 0f));
+        go.transform.localScale = Vector3.one;
+        var rs = go.GetComponentsInChildren<Renderer>();
+        if (rs.Length == 0) { Debug.LogWarning($"[setup] {name}: no renderers"); go.transform.SetParent(parent, false); return go; }
+        // Measure the meshes themselves: a skinned (animated) renderer's bounds in the
+        // Editor can be far off, which made the robot much too big.
+        bool any = false;
+        var b = new Bounds();
+        foreach (var r in rs)
+        {
+            Mesh mesh = r is SkinnedMeshRenderer smr ? smr.sharedMesh
+                      : r.TryGetComponent(out MeshFilter mf) ? mf.sharedMesh : null;
+            if (mesh == null) continue;
+            var lb = mesh.bounds;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = lb.center + Vector3.Scale(lb.extents,
+                    new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                var w = r.transform.TransformPoint(corner);
+                if (!any) { b = new Bounds(w, Vector3.zero); any = true; } else b.Encapsulate(w);
+            }
+        }
+        if (!any) { Debug.LogWarning($"[setup] {name}: no mesh found to size"); go.transform.SetParent(parent, false); return go; }
+        var sc = new Vector3(size.x / Mathf.Max(b.size.x, 1e-4f), size.y / Mathf.Max(b.size.y, 1e-4f), size.z / Mathf.Max(b.size.z, 1e-4f));
+        if (uniform) { float m = Mathf.Min(sc.x, Mathf.Min(sc.y, sc.z)); sc = new Vector3(m, m, m); }
+        go.transform.SetParent(parent, false);
+        go.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        go.transform.localScale = sc;
+        go.transform.localPosition = center - Vector3.Scale(sc, b.center);
+        foreach (var r in rs) r.shadowCastingMode = ShadowCastingMode.On;
+        if (name == "Robot") Debug.Log($"[setup] robot measured {b.size}, scaled by {sc.x:F3}");
+        return go;
+    }
+
+    // Animator controller with Idle, Run, Jump, Death and Dance states from the robot's clips.
+    // Idle and Run loop; Jump, Death and Dance play once. GameManager / RunnerPlayer switch states.
+    static RuntimeAnimatorController RobotController(string fbxPath)
+    {
+        if (!(AssetImporter.GetAtPath(fbxPath) is ModelImporter imp)) return null;
+        var clips = imp.defaultClipAnimations;
+        if (clips == null || clips.Length == 0) return null;
+        foreach (var c in clips)
+        {
+            string n = c.name.ToLowerInvariant();
+            c.loopTime = n.Contains("idle") || n.Contains("run");
+        }
+        imp.clipAnimations = clips;
+        imp.SaveAndReimport();
+
+        var found = new System.Collections.Generic.Dictionary<string, AnimationClip>();
+        foreach (var o in AssetDatabase.LoadAllAssetsAtPath(fbxPath))
+        {
+            if (!(o is AnimationClip ac) || ac.name.StartsWith("__preview__")) continue;
+            string n = ac.name.ToLowerInvariant();
+            if (n.Contains("idle") && !found.ContainsKey("Idle")) found["Idle"] = ac;
+            else if (n.Contains("run") && !found.ContainsKey("Run")) found["Run"] = ac;
+            else if (n.Contains("jump") && !found.ContainsKey("Jump")) found["Jump"] = ac;
+            else if (n.Contains("death") && !found.ContainsKey("Death")) found["Death"] = ac;
+            else if (n.Contains("dance") && !found.ContainsKey("Dance")) found["Dance"] = ac;
+        }
+        if (!found.ContainsKey("Run")) { Debug.LogWarning("[setup] no run clip found in Robot.fbx"); return null; }
+
+        string path = $"{ModelDir}/Quaternius/Robot.controller";
+        AssetDatabase.DeleteAsset(path);
+        var ctrl = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(path);
+        var sm = ctrl.layers[0].stateMachine;
+        UnityEditor.Animations.AnimatorState first = null;
+        foreach (var name in new[] { "Idle", "Run", "Jump", "Death", "Dance" })
+        {
+            if (!found.TryGetValue(name, out var clip)) continue;
+            var st = sm.AddState(name);
+            st.motion = clip;
+            if (name == "Idle" || first == null) first = st;
+        }
+        sm.defaultState = first;
+        Debug.Log($"[setup] robot animations: {string.Join(", ", found.Keys)}");
+        return ctrl;
     }
 
     // ---------------------------------------------------------------- UI helpers

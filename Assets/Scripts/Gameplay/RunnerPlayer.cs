@@ -18,6 +18,7 @@ public class RunnerPlayer : MonoBehaviour
     public float slideHeight = 0.35f;         // fits under a bar 0.55 m off the ground
 
     public Transform visual;
+    public Animator anim;        // robot model's Animator (states: Idle, Run, Jump, Death, Dance)
     public float HalfWidth = 0.35f;
     public float HalfDepth = 0.4f;
 
@@ -30,6 +31,12 @@ public class RunnerPlayer : MonoBehaviour
     public float Top => y + (Sliding ? slideHeight : standHeight);
 
     public event System.Action LaneChanged, Jumped, Slid;
+
+    static readonly int IdleState = Animator.StringToHash("Idle");
+    static readonly int RunState = Animator.StringToHash("Run");
+    static readonly int JumpState = Animator.StringToHash("Jump");
+    static readonly int DeathState = Animator.StringToHash("Death");
+    static readonly int DanceState = Animator.StringToHash("Dance");
 
     float laneSpeed;   // metres per second sideways
     float y, vy, slideLeft;
@@ -50,6 +57,20 @@ public class RunnerPlayer : MonoBehaviour
         y = vy = slideLeft = 0f;
         slideOnLanding = false;
         transform.position = new Vector3(Lane * laneX, 0f, z);
+        PlayAnim(IdleState);
+    }
+
+    // Animation follows the game state (called by GameManager).
+    public void AnimIdle()  => PlayAnim(IdleState);
+    public void AnimRun()   => PlayAnim(RunState);
+    public void AnimDeath() => PlayAnim(DeathState);
+    public void AnimWin()   => PlayAnim(DanceState);
+    public void AnimPaused(bool paused) { if (anim) anim.speed = paused ? 0f : 1f; }
+
+    void PlayAnim(int state)
+    {
+        if (anim && anim.runtimeAnimatorController && anim.HasState(0, state))
+            anim.CrossFadeInFixedTime(state, 0.1f);
     }
 
     void OnSwipe(Vector2 dir)
@@ -73,6 +94,7 @@ public class RunnerPlayer : MonoBehaviour
         if (!Grounded) return;
         slideLeft = 0f;
         vy = Mathf.Sqrt(2f * gravity * jumpHeight);
+        PlayAnim(JumpState);
         Jumped?.Invoke();
     }
 
@@ -98,6 +120,7 @@ public class RunnerPlayer : MonoBehaviour
             if (y <= 0f)
             {
                 y = 0f; vy = 0f;
+                PlayAnim(RunState);
                 if (slideOnLanding) { slideOnLanding = false; slideLeft = slideTime; Slid?.Invoke(); }
             }
         }

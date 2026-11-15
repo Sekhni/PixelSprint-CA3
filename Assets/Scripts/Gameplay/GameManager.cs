@@ -121,6 +121,14 @@ public class GameManager : MonoBehaviour
         var previous = State;
         State = value;
 
+        if (player)
+        {
+            player.AnimPaused(value == GameState.Paused);
+            if (value == GameState.Playing) player.AnimRun();
+            else if (value == GameState.Lost) player.AnimDeath();
+            else if (value == GameState.Won) player.AnimWin();
+        }
+
         int coins = Wallet.Instance ? Wallet.Instance.Coins : 0;
         float t = Time.time - startTime;
         switch (value)
@@ -135,13 +143,15 @@ public class GameManager : MonoBehaviour
             case GameState.Lost:
                 Telemetry.Log("level_fail", ("level_id", levelId), ("time_s", t.ToString("F1")),
                     ("cause", failCause), ("coins_earned", coinsEarned), ("score", (int)Distance),
-                    ("lane", player ? player.Lane : 0));
+                    ("lane", player ? player.Lane : 0), ("x", player ? player.X.ToString("F2") : "0"),
+                    ("hit_x", failX.ToString("F2")));
                 break;
         }
         StateChanged?.Invoke(value);
     }
 
     string failCause = "block";
+    float failX;
 
     void Update()
     {
@@ -164,6 +174,7 @@ public class GameManager : MonoBehaviour
         var hit = spawner.Hit(player.X, player.Z, player.HalfWidth, player.HalfDepth, player.Bottom, player.Top);
         if (hit != null)
         {
+            failX = hit.position.x;
             Crash(hit.name);   // "block", "hurdle" or "bar"
             return;
         }

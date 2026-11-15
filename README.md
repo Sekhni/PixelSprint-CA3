@@ -1,7 +1,7 @@
 # Pixel Sprint
 One-thumb endless runner. Unity 6.6, Android (sideload), URP, IL2CPP, ARM64.
 
-Swipe left or right to switch lanes past red blocks, up to jump orange hurdles, down to slide under purple bars. The run speeds up from 9 to 16 m/s; reach 600 m to clear the sprint. Coins from dodging buy a faster lane switch.
+Swipe left or right to switch lanes past dumpsters, up to jump low railings, down to slide under raised beams. The run speeds up from 9 to 16 m/s; reach 600 m to clear the sprint. Coins from dodging buy a faster lane switch.
 
 ## Controls
 - Swipe left / right: switch lane (Editor: arrow keys or A/D, or drag with the mouse)
@@ -29,10 +29,11 @@ Swipe left or right to switch lanes past red blocks, up to jump orange hurdles, 
 ## Build
 1. Clone the repo and open it in Unity 6.6 with Android Build Support.
 2. File > Build Profiles > Android > Switch Platform.
-3. Player Settings: IL2CPP, ARM64 only, package name com.ahmedsekhni.pixelsprint, Version 0.2.0, Bundle Version Code 2.
-4. Publishing Settings: Custom Keystore with your own keystore and alias. Build App Bundle off.
-5. Use the release profile (Development Build off) and build to releases/PixelSprint-0.2.0-arm64.apk.
-6. Install: adb install -r releases/PixelSprint-0.2.0-arm64.apk
+3. Run Pixel Sprint > Build Everything once (creates the Boot/Menu/Game/Result scenes, road-piece prefabs and Low/Mid/High quality levels).
+4. Player Settings (also in the Android Release build profile): IL2CPP, ARM64 only, Portrait, package name com.ahmedsekhni.pixelsprint, Version 0.9.0, Bundle Version Code 3.
+5. Publishing Settings: Custom Keystore with your own keystore and alias. Build App Bundle off.
+6. Use the release profile (Development Build off) and build to releases/PixelSprint-0.9.0-arm64.apk.
+7. Install: adb install -r releases/PixelSprint-0.9.0-arm64.apk
 
 ## Device targets
 - Minimum API 26, target API 36
@@ -49,4 +50,12 @@ See [KnownIssues.md](KnownIssues.md).
 releases/ holds the release-signed APK. CA2 release tag: v0.2-CA2.
 
 ## AI assistance
-I used an AI assistant (Claude) to help plan the steps, troubleshoot adb, Git and Unity build problems, and draft documentation. For CA2, Claude drafted the gameplay, lifecycle, economy, telemetry and performance scripts from the lab sheets, plus the editor script that builds the scenes and the document templates. I reviewed the code, ran it in the Editor and on my phone, tuned the values, and took every measurement in the Baseline Sheet myself.
+I used an AI assistant (Claude) to help plan the steps, troubleshoot adb, Git and Unity build problems, and draft documentation. For CA2, Claude drafted the gameplay, lifecycle, economy, telemetry and performance scripts from the lab sheets, plus the editor script that builds the scenes and the document templates. Claude also generated the sound effects (lane, jump, slide, coin, crash, win) procedurally with a Python script; no third-party audio is used. I reviewed the code, ran it in the Editor and on my phone, tuned the values, and took every measurement in the Baseline Sheet myself.
+
+## Credits
+- Runner: "LowPoly Robot" by Quaternius (quaternius.itch.io/lowpoly-robot), CC0. Licence in Assets/Art/Models/Quaternius/License.txt.
+- Dumpster, construction fence, construction barrier and street lamp: "City Kit (Roads)" by Kenney (www.kenney.nl), CC0. Licence in Assets/Art/Models/Kenney/License.txt.
+- Sound effects: generated for this project (see AI assistance).
+
+## Repository
+https://github.com/AhmedSekhni/PixelSprint-CA2 (my original account, Sekhni, is locked behind 2FA, so the full commit history was pushed to this account).
