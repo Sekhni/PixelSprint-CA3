@@ -114,3 +114,6 @@ UpgradeLog.htm
 
 !releases/*.apk
 UpgradeLog.htm
+
+# Unity build debug symbols (never ship or commit)
+*_BackUpThisFolder_ButDontShipItWithYourGame/

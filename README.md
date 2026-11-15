@@ -49,9 +49,6 @@ See [KnownIssues.md](KnownIssues.md).
 ## Releases
 releases/ holds the release-signed APK. CA2 release tag: v0.2-CA2.
 
-## AI assistance
-I used an AI assistant (Claude) to help plan the steps, troubleshoot adb, Git and Unity build problems, and draft documentation. For CA2, Claude drafted the gameplay, lifecycle, economy, telemetry and performance scripts from the lab sheets, plus the editor script that builds the scenes and the document templates. Claude also generated the sound effects (lane, jump, slide, coin, crash, win) procedurally with a Python script; no third-party audio is used. I reviewed the code, ran it in the Editor and on my phone, tuned the values, and took every measurement in the Baseline Sheet myself.
-
 ## Credits
 - Runner: "LowPoly Robot" by Quaternius (quaternius.itch.io/lowpoly-robot), CC0. Licence in Assets/Art/Models/Quaternius/License.txt.
 - Dumpster, construction fence, construction barrier and street lamp: "City Kit (Roads)" by Kenney (www.kenney.nl), CC0. Licence in Assets/Art/Models/Kenney/License.txt.
