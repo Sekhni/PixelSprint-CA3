@@ -117,3 +117,6 @@ UpgradeLog.htm
 
 # Unity build debug symbols (never ship or commit)
 *_BackUpThisFolder_ButDontShipItWithYourGame/
+
+# generated on every build by Editor/BuildInfoWriter.cs
+/[Aa]ssets/Resources/BuildInfo.txt*

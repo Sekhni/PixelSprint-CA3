@@ -1,7 +1,8 @@
 using TMPro;
 using UnityEngine;
 
-// About screen: build version and device model, for the CA2 on-device screenshot.
+// About / Build Info screen: game title, version, build date, device.
+// The build date is written into Resources/BuildInfo.txt by Editor/BuildInfoWriter.cs on every build.
 public class BuildStamp : MonoBehaviour
 {
     [SerializeField] TMP_Text label;
@@ -16,16 +17,27 @@ public class BuildStamp : MonoBehaviour
         }
     }
 
+    public static string BuildDate
+    {
+        get
+        {
+            var info = Resources.Load<TextAsset>("BuildInfo");
+            return info ? info.text.Trim() : "not built yet (Editor)";
+        }
+    }
+
     void OnEnable()
     {
         if (!label) return;
         double hz = Screen.currentResolution.refreshRateRatio.value;
         label.text =
-            $"Pixel Sprint v{Application.version} ({BuildId})\n" +
-            $"{SystemInfo.deviceModel}\n" +
+            $"<b>{Application.productName}</b>\n" +
+            $"Version {Application.version} (build {BuildId})\n" +
+            $"Built {BuildDate}\n\n" +
+            $"Device: {SystemInfo.deviceModel}\n" +
             $"{SystemInfo.operatingSystem}\n" +
-            $"SoC/GPU: {SystemInfo.processorType} / {SystemInfo.graphicsDeviceName}\n" +
+            $"GPU: {SystemInfo.graphicsDeviceName} ({SystemInfo.graphicsDeviceType})\n" +
             $"RAM {SystemInfo.systemMemorySize} MB | {Screen.width}x{Screen.height} | {hz:0} Hz\n" +
-            $"Tier {DeviceTier.CurrentName} | {SystemInfo.graphicsDeviceType}";
+            $"Tier {DeviceTier.CurrentName} | thermal step {ThermalScaler.Step}";
     }
 }

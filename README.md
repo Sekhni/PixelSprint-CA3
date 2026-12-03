@@ -9,7 +9,7 @@ Swipe left or right to switch lanes past dumpsters, up to jump low railings, dow
 - Swipe down: slide under the purple bar; in the air it drops you fast (Editor: down arrow or S)
 - Pause button (top-right) or Android back: pause / resume
 - Android back in menus: close the current panel; on the main menu it sends the app to the background
-- Settings: vibration, reduce motion, performance overlay, text size, About (build version and device model)
+- Settings: vibration, reduce motion, performance overlay, text size, About / Build Info (title, version, build date, device)
 
 ## Project layout
 - Scenes: Boot (persistent App object, loading screen, settings), Menu, Game, Result. Boot is first in the build list.
@@ -30,10 +30,11 @@ Swipe left or right to switch lanes past dumpsters, up to jump low railings, dow
 1. Clone the repo and open it in Unity 6.6 with Android Build Support.
 2. File > Build Profiles > Android > Switch Platform.
 3. Run Pixel Sprint > Build Everything once (creates the Boot/Menu/Game/Result scenes, road-piece prefabs and Low/Mid/High quality levels).
-4. Player Settings (also in the Android Release build profile): IL2CPP, ARM64 only, Portrait, package name com.ahmedsekhni.pixelsprint, Version 0.9.0, Bundle Version Code 3.
+4. Player Settings (also in the Android Release build profile): IL2CPP, ARM64 only, Portrait, package name com.ahmedsekhni.pixelsprint, Version 1.0.0, Bundle Version Code 4.
 5. Publishing Settings: Custom Keystore with your own keystore and alias. Build App Bundle off.
-6. Use the release profile (Development Build off) and build to releases/PixelSprint-0.9.0-arm64.apk.
-7. Install: adb install -r releases/PixelSprint-0.9.0-arm64.apk
+6. Use the release profile (Development Build off) and build to Builds/Final/PixelSprint-1.0.0-arm64.apk.
+7. Install: adb install -r Builds/Final/PixelSprint-1.0.0-arm64.apk
+8. For FT frame-time and GC numbers, make a separate Development Build (the sampler is off in release). Do not submit that one.
 
 ## Device targets
 - Minimum API 26, target API 36
@@ -43,15 +44,29 @@ Swipe left or right to switch lanes past dumpsters, up to jump low railings, dow
 ## Quality tiers
 Low / Mid / High quality levels (URP-Low/Mid/High). DeviceTier picks one from RAM and CPU cores at start-up. Low runs at 30 fps, Mid and High at 60.
 
+Thermal scaling: ThermalScaler lowers the render scale to 0.85 when Adaptive Performance warns that throttling is close, and to 0.7 with a 30 fps cap while throttling. If AP is not active it uses frame time instead. Gameplay never changes, only picture quality.
+
 ## Known issues
 See [KnownIssues.md](KnownIssues.md).
 
 ## Releases
-releases/ holds the release-signed APK. CA2 release tag: v0.2-CA2.
+- CA3 final: Builds/Final/PixelSprint-1.0.0-arm64.apk (v1.0.0, code 4), tag v1.0-CA3. Builds/ is in .gitignore; the APK and videos are attached to the GitHub Release.
+- CA2: releases/PixelSprint-0.9.0-arm64.apk (v0.9.0), tag v0.2-CA2. Kept as the "before" build for the performance comparison.
+
+## Folder layout (CA3)
+- `Builds/Final/`: final APK and final-playthrough.mp4 (not in git)
+- `docs/QA/`: test-plan.md, performance.md, bugs.md, survey.md, release-checklist.md, submission-checklist.md
+- `docs/CA3/`: resume tests, Perfetto and AGI evidence, raw survey CSV
+- `docs/Journal/`: Reflective_Journal_CA3.md
+- `docs/Slides/`: slides PDF and the video plan
+- `docs/privacy-statement.md`
+- `docs/CA2/`: CA2 evidence, unchanged
+
+(Windows treats `Docs` and `docs` as the same folder, so the brief's `/Docs/` is `docs/` here.)
 
 ## Credits
 - Runner: "LowPoly Robot" by Quaternius (quaternius.itch.io/lowpoly-robot), CC0. Licence in Assets/Art/Models/Quaternius/License.txt.
-- Dumpster, construction fence, construction barrier and street lamp: "City Kit (Roads)" by Kenney (www.kenney.nl), CC0. Licence in Assets/Art/Models/Kenney/License.txt.
+- Dumpster, construction barrier and street lamp: "City Kit (Roads)" by Kenney (www.kenney.nl), CC0. Licence in Assets/Art/Models/Kenney/License.txt.
 - Sound effects: generated for this project (see AI assistance).
 
 ## Repository

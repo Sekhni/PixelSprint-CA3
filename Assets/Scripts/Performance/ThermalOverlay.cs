@@ -11,6 +11,7 @@ public class ThermalOverlay : MonoBehaviour
     float acc, timer;
     int frames;
     string lastWarning;
+    int lastStep = -1;
 
     void OnEnable()  { GameSettings.Changed += ApplyVisibility; ApplyVisibility(); }
     void OnDisable() { GameSettings.Changed -= ApplyVisibility; }
@@ -34,10 +35,11 @@ public class ThermalOverlay : MonoBehaviour
             ms, 1000f / ms, AdaptiveBootstrap.Level, AdaptiveBootstrap.Trend);
         acc = 0f; frames = 0; timer = 0f;
 
-        if (status && lastWarning != AdaptiveBootstrap.Warning)
+        if (status && (lastWarning != AdaptiveBootstrap.Warning || lastStep != ThermalScaler.Step))
         {
             lastWarning = AdaptiveBootstrap.Warning;
-            status.text = $"{lastWarning} | tier {DeviceTier.CurrentName}";
+            lastStep = ThermalScaler.Step;
+            status.text = $"{lastWarning} | tier {DeviceTier.CurrentName} | scale {ThermalScaler.Scale:0.00}";
         }
     }
 }

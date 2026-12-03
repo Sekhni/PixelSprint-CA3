@@ -304,10 +304,10 @@ public static class PixelSprintSetup
     static void ConfigurePlayer()
     {
         PlayerSettings.productName = "Pixel Sprint";
-        if (PlayerSettings.bundleVersion != "0.9.0")
+        if (PlayerSettings.bundleVersion != "1.0.0")     // CA3 final build
         {
-            PlayerSettings.bundleVersion = "0.9.0";
-            PlayerSettings.Android.bundleVersionCode = Mathf.Max(PlayerSettings.Android.bundleVersionCode + 1, 3);
+            PlayerSettings.bundleVersion = "1.0.0";
+            PlayerSettings.Android.bundleVersionCode = Mathf.Max(PlayerSettings.Android.bundleVersionCode + 1, 4);
         }
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;   // MDA: portrait, one thumb
         PlayerSettings.Android.optimizedFramePacing = true;
