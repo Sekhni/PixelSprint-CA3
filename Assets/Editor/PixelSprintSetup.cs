@@ -468,7 +468,9 @@ public static class PixelSprintSetup
         var canvas = MakeCanvas("Canvas", null, 0, out var safe);
         var col = Column(safe, 0.5f);
 
-        var title = Text("Title", col, "PIXEL SPRINT", 120, TextAlignmentOptions.Center);
+        // Logo-style title: fixed size (not scaled by Text size) so it always fits the width.
+        var title = Text("Title", col, "PIXEL SPRINT", 110, TextAlignmentOptions.Center, false);
+        title.textWrappingMode = TextWrappingModes.NoWrap;
         title.color = Accent; title.fontStyle = FontStyles.Bold;
         Layout(title.gameObject, 200);
         var best = Text("Best", col, "Best 0 m", 50, TextAlignmentOptions.Center);
@@ -624,10 +626,10 @@ public static class PixelSprintSetup
         Place(dist.rectTransform, new Vector2(0, 1), new Vector2(30, -30), new Vector2(600, 80));
         var coins = Text("Coins", safe, "0", 52, TextAlignmentOptions.TopLeft);
         coins.color = Gold;
-        Place(coins.rectTransform, new Vector2(0, 1), new Vector2(30, -105), new Vector2(300, 70));
+        Place(coins.rectTransform, new Vector2(0, 1), new Vector2(30, -115), new Vector2(300, 90));
         var popup = Text("CoinPopup", safe, "+3", 52, TextAlignmentOptions.TopLeft);
         popup.color = Gold; popup.enabled = false;
-        Place(popup.rectTransform, new Vector2(0, 1), new Vector2(200, -105), new Vector2(200, 70));
+        Place(popup.rectTransform, new Vector2(0, 1), new Vector2(220, -115), new Vector2(200, 90));
         var pause = Button("PauseButton", safe, "II", ButtonCol, 60);
         Place((RectTransform)pause.transform, new Vector2(1, 1), new Vector2(-30, -30), new Vector2(150, 150));
         On(pause, hud.OnPausePressed);
@@ -817,7 +819,9 @@ public static class PixelSprintSetup
         t.alignment = align;
         t.color = Color.white;
         t.textWrappingMode = TextWrappingModes.Normal;
-        t.overflowMode = TextOverflowModes.Truncate;   // default font has no ellipsis glyph
+        // Overflow, not Truncate: Truncate hides a whole line that does not fit, so at Large text
+        // size the HUD coin count vanished. Overflow needs no ellipsis glyph either.
+        t.overflowMode = TextOverflowModes.Overflow;
         t.raycastTarget = false;
         if (scalable) rt.gameObject.AddComponent<TextScale>();
         return t;

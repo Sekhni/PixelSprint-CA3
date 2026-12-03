@@ -1,4 +1,3 @@
-Repository: https://github.com/AhmedSekhni/PixelSprint-CA2
-Release tag: v0.2-CA2 (https://github.com/AhmedSekhni/PixelSprint-CA2/releases/tag/v0.2-CA2)
-Video: https://youtube.com/shorts/g65kkapCgh8
-Note: my original GitHub account (Sekhni) is locked behind 2FA; the full commit history was pushed to this account.
+CA3 repository: https://github.com/Sekhni/PixelSprint-CA3
+CA3 release: https://github.com/Sekhni/PixelSprint-CA3/releases/tag/v1.0-CA3
+CA2 (previous): https://github.com/AhmedSekhni/PixelSprint-CA2 (tag v0.2-CA2)
