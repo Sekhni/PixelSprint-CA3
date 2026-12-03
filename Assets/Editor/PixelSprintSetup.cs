@@ -78,6 +78,8 @@ public static class PixelSprintSetup
         public Material bar = Mat("Bar", new Color(0.6f, 0.35f, 0.95f));
         public Material player = Mat("Player", new Color(0.0f, 0.95f, 0.83f));
         public Material finish = Mat("Finish", new Color(0.98f, 0.82f, 0.2f));
+        public Material bulb = UnlitMat("LampBulb", new Color(1f, 0.9f, 0.55f), false);
+        public Material pool = UnlitMat("LampPool", new Color(1f, 0.93f, 0.6f, 0.18f), true);
     }
 
     static Material Mat(string name, Color c)
@@ -200,12 +202,10 @@ public static class PixelSprintSetup
             }
 
             // Street lamps for decoration, outside the lanes (not in the hit test).
+            // One lamp per road piece, left on even pieces and right on odd ones, so they are
+            // spread out instead of standing in pairs. The glow is fake (unlit materials, no Light).
             var lamp = Model("Kenney/light-square.fbx");
-            if (lamp != null)
-            {
-                Fit(lamp, root.transform, "LampL", new Vector3(-LampX, 1.5f, 10f), new Vector3(0.6f, 3f, 0.6f), true);
-                Fit(lamp, root.transform, "LampR", new Vector3(LampX, 1.5f, 10f), new Vector3(0.6f, 3f, 0.6f), true, 180f);
-            }
+            if (lamp != null) StreetLamp(lamp, root.transform, i % 2 == 0, mats);
 
             string path = $"{ChunkDir}/{patterns[i].name}.prefab";
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
@@ -711,6 +711,67 @@ public static class PixelSprintSetup
         foreach (var r in rs) r.shadowCastingMode = ShadowCastingMode.On;
         if (name == "Robot") Debug.Log($"[setup] robot measured {b.size}, scaled by {sc.x:F3}");
         return go;
+    }
+
+    // light-square.fbx: pole base at the model origin, arm along -Z once imported.
+    // Scaled by height (3 m), stood on the 0.3 m curb, arm turned in over the road
+    // (checked in Play mode: yaw -90 turns the arm to +X for the left lamp, +90 to -X for the right).
+    static void StreetLamp(GameObject asset, Transform parent, bool left, Mats mats)
+    {
+        const float z = 10f;
+        float x = left ? -LampX : LampX;
+        var go = Fit(asset, parent, left ? "LampL" : "LampR", new Vector3(x, 1.5f, z), new Vector3(100f, 3f, 100f), true, left ? -90f : 90f);
+        go.transform.localPosition = new Vector3(x, 0.3f, z);
+
+        // Where the lamp head is: the end of the arm, at the top.
+        var b = new Bounds(go.transform.position, Vector3.zero);
+        foreach (var r in go.GetComponentsInChildren<Renderer>()) b.Encapsulate(r.bounds);
+        float headX = left ? b.max.x - 0.2f : b.min.x + 0.2f;
+        float headY = b.max.y - 0.1f;
+
+        // Bright bulb under the head and a soft pool of light on the road below it.
+        Glow("Bulb", parent, PrimitiveType.Cube, new Vector3(headX, headY - 0.05f, z), new Vector3(0.3f, 0.06f, 0.3f), mats.bulb);
+        Glow("LightPool", parent, PrimitiveType.Cylinder, new Vector3(headX, 0.012f, z), new Vector3(2.4f, 0.001f, 2.4f), mats.pool);
+    }
+
+    static void Glow(string name, Transform parent, PrimitiveType shape, Vector3 pos, Vector3 scale, Material m)
+    {
+        var go = GameObject.CreatePrimitive(shape);
+        go.name = name;
+        Object.DestroyImmediate(go.GetComponent<Collider>());
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = pos;
+        go.transform.localScale = scale;
+        var r = go.GetComponent<MeshRenderer>();
+        r.sharedMaterial = m;
+        r.shadowCastingMode = ShadowCastingMode.Off;
+        r.receiveShadows = false;
+    }
+
+    // Unlit material: always full brightness, so it reads as a lit bulb without a real Light.
+    static Material UnlitMat(string name, Color c, bool transparent)
+    {
+        string path = $"{MatDir}/{name}.mat";
+        var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (m == null)
+        {
+            m = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+            AssetDatabase.CreateAsset(m, path);
+        }
+        m.SetColor("_BaseColor", c);
+        if (transparent)
+        {
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", 0f);
+            m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_ZWrite", 0f);
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+        }
+        EditorUtility.SetDirty(m);
+        return m;
     }
 
     // Animator controller with Idle, Run, Jump, Death and Dance states from the robot's clips.
