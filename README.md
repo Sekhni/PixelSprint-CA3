@@ -70,4 +70,4 @@ See [KnownIssues.md](KnownIssues.md).
 - Sound effects: generated for this project (see AI assistance).
 
 ## Repository
-https://github.com/Sekhni/PixelSprint-CA3 (CA3). CA2 is at https://github.com/AhmedSekhni/PixelSprint-CA2 (pushed there while my Sekhni account was locked behind 2FA).
+https://github.com/Sekhni/PixelSprint-CA3 (CA3)

@@ -29,7 +29,7 @@ public static class PixelSprintSetup
     const float RobotSize = 1.2f;   // robot height as a fraction of the 0.8 m player box (about 0.96 m)
 
     static readonly Color Bg = new Color(0.08f, 0.09f, 0.16f);
-    static readonly Color Panel = new Color(0.06f, 0.07f, 0.12f, 0.96f);
+    static readonly Color Panel = new Color(0.06f, 0.07f, 0.12f, 1f);   // solid: Settings must not show through About
     static readonly Color Dim = new Color(0f, 0f, 0f, 0.7f);
     static readonly Color Accent = new Color(0.0f, 0.78f, 0.68f);
     static readonly Color ButtonCol = new Color(0.2f, 0.24f, 0.36f);
