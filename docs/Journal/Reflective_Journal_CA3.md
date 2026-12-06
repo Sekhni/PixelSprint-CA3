@@ -22,7 +22,7 @@ Pixel Sprint is a portrait, one-thumb runner. You swipe left or right to dodge d
 
 **CA3 (ship it).** No new gameplay. I added thermal scaling, a build date on the About screen and memory/garbage logging, then tested, measured and asked players. A narrow, polished slice beats a wide, unstable one.
 
-**Week 12 (dry run).** A classmate watched my presentation. [Keep: ___. Change: ___.] [What I changed in the last days.]
+**Week 12 (final days).** Testing on the phone found five bugs the Editor never showed (B11 to B15), and measuring found the garbage problem. I fixed all of them and made the final release build on 6 Dec.
 
 ## 3. Technical deep-dive 1: object pooling and the empty road bug
 

@@ -120,3 +120,6 @@ UpgradeLog.htm
 
 # generated on every build by Editor/BuildInfoWriter.cs
 /[Aa]ssets/Resources/BuildInfo.txt*
+
+# Unity Profiler captures (local only)
+/ProfilerCaptures/
