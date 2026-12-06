@@ -957,12 +957,13 @@ public static class PixelSprintSetup
         var box = Rect("Box", rt);
         Place(box, new Vector2(1, 0.5f), new Vector2(-10, 0), new Vector2(100, 100));
         var boxImg = box.gameObject.AddComponent<Image>();
-        boxImg.sprite = Builtin("UISprite"); boxImg.type = Image.Type.Sliced; boxImg.color = ButtonCol;
+        // Light box with a dark tick: the old dark-blue box with a teal tick was hard to see on the phone.
+        boxImg.sprite = Builtin("UISprite"); boxImg.type = Image.Type.Sliced; boxImg.color = new Color(0.93f, 0.94f, 0.96f);
         var check = Rect("Check", box);
         Stretch(check);
-        check.offsetMin = new Vector2(14, 14); check.offsetMax = new Vector2(-14, -14);
+        check.offsetMin = new Vector2(12, 12); check.offsetMax = new Vector2(-12, -12);
         var checkImg = check.gameObject.AddComponent<Image>();
-        checkImg.sprite = Builtin("Checkmark"); checkImg.color = Accent;
+        checkImg.sprite = Builtin("Checkmark"); checkImg.color = new Color(0.0f, 0.45f, 0.38f);
         var t = Text("Label", rt, label, 42, TextAlignmentOptions.MidlineLeft);
         Stretch(t.rectTransform);
         t.rectTransform.offsetMin = new Vector2(20, 0);
