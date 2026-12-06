@@ -51,7 +51,7 @@ See [KnownIssues.md](KnownIssues.md).
 
 ## Releases
 - CA3 final: Builds/Final/PixelSprint-1.0.0-arm64.apk (v1.0.0, code 4), tag v1.0-CA3. Builds/ is in .gitignore; the APK and videos are attached to the GitHub Release.
-- CA2: releases/PixelSprint-0.9.0-arm64.apk (v0.9.0), tag v0.2-CA2. Kept as the "before" build for the performance comparison.
+- CA2: releases/PixelSprint-0.9.0-arm64.apk (v0.9.0), tag v0.2-CA2.
 
 ## Folder layout (CA3)
 - `Builds/Final/`: final APK and final-playthrough.mp4 (not in git)
@@ -64,10 +64,28 @@ See [KnownIssues.md](KnownIssues.md).
 
 (Windows treats `Docs` and `docs` as the same folder, so the brief's `/Docs/` is `docs/` here.)
 
+## AI assistance
+I used **Claude (Anthropic)**, an AI assistant, throughout this project. I am responsible for everything I ship, so every change was built, run in Unity and tested on my Samsung S22 before I kept it.
+
+What it was used for:
+- **Code:** first versions of the scripts from the weekly lab sheets, and the editor script `Pixel Sprint > Build Everything` that builds the scenes, prefabs and UI.
+- **Sound effects:** the short swipe, coin, crash and win sounds were generated with code for this project (no downloaded audio).
+- **Documents:** first drafts of this README, the QA documents in `docs/QA/`, the reflective journal and the slides. I edited them.
+- **Debugging:** reading Console and telemetry output with me, for example finding the garbage-per-frame problem in `FeedbackFx.cs` (B14).
+
+Where I had to correct it (all found by testing in Unity or on the phone):
+- Code that did not compile (ambiguous TextMeshPro `SetText` calls).
+- The empty-road bug after 150 m was in the generated spawner; I found it by playing.
+- The robot was the wrong size twice, and the run animation kept playing during pause and after death.
+- It said the street lamps were fixed when the change had not reached my computer; on the phone they still floated.
+- It tended to build too much (a coin shop with fake purchases, extra settings); I cut these to keep the game simple.
+
+Full statement: section 8 of [docs/Journal/Reflective_Journal_CA3.md](docs/Journal/Reflective_Journal_CA3.md).
+
 ## Credits
 - Runner: "LowPoly Robot" by Quaternius (quaternius.itch.io/lowpoly-robot), CC0. Licence in Assets/Art/Models/Quaternius/License.txt.
 - Dumpster, construction barrier and street lamp: "City Kit (Roads)" by Kenney (www.kenney.nl), CC0. Licence in Assets/Art/Models/Kenney/License.txt.
-- Sound effects: generated for this project (see AI assistance).
+- Sound effects: generated with code for this project (see AI assistance above).
 
 ## Repository
 https://github.com/Sekhni/PixelSprint-CA3 (CA3)
